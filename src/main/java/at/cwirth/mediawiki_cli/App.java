@@ -15,6 +15,7 @@ public class App
     private static final String COMMAND_READ_CATEGORY = "--read-category";
     private static final String COMMAND_SEARCH = "--search";
     private static final String COMMAND_UPDATE = "--update";
+    private static final String COMMAND_UPLOAD = "--upload";
     private static final String COMMAND_HELP = "--help";
     
     public static void main(String[] args)
@@ -33,8 +34,8 @@ public class App
             Map<String, String> credentials = CredentialsReader.readCredentials();
             MediaWikiClient client = new MediaWikiClient(credentials.get("site"));
             
-            // Only login for commands that require authentication (update)
-            boolean needsAuth = command.equals(COMMAND_UPDATE);
+            // Only login for commands that require authentication (update, upload)
+            boolean needsAuth = command.equals(COMMAND_UPDATE) || command.equals(COMMAND_UPLOAD);
             
             if (needsAuth && credentials.containsKey("user") && credentials.containsKey("password")) {
                 boolean loginSuccess = client.login(credentials.get("user"), credentials.get("password"));
@@ -55,6 +56,9 @@ public class App
                     break;
                 case COMMAND_UPDATE:
                     handleUpdateCommand(args, client);
+                    break;
+                case COMMAND_UPLOAD:
+                    handleUploadCommand(args, client);
                     break;
                 case COMMAND_HELP:
                     printUsage();
@@ -296,6 +300,49 @@ public class App
     }
     
     /**
+     * Handles the --upload command.
+     *
+     * @param args The command-line arguments.
+     * @param client The MediaWiki client.
+     */
+    private static void handleUploadCommand(String[] args, MediaWikiClient client) {
+        if (args.length < 3) {
+            System.err.println("Error: --upload command requires a file path and target filename.");
+            printUsage();
+            return;
+        }
+        
+        String filePath = args[1];
+        String targetFilename = args[2];
+        String comment = null;
+        
+        // Parse arguments to find --comment
+        for (int i = 3; i < args.length; i++) {
+            if (args[i].equals("--comment") && i + 1 < args.length) {
+                comment = args[i + 1];
+                i++; // Skip the comment in next iteration
+            }
+        }
+        
+        try {
+            System.out.println("Uploading file: " + filePath);
+            System.out.println("Target filename: " + targetFilename);
+            if (comment != null) {
+                System.out.println("Upload comment: " + comment);
+            }
+            boolean success = client.uploadFile(filePath, targetFilename, comment);
+            
+            if (success) {
+                System.out.println("File '" + targetFilename + "' uploaded successfully.");
+            } else {
+                System.err.println("Error: Failed to upload file '" + targetFilename + "'.");
+            }
+        } catch (IOException | InterruptedException e) {
+            System.err.println("Error uploading file: " + e.getMessage());
+        }
+    }
+    
+    /**
      * Reads content from a file with UTF-8 encoding.
      *
      * @param filePath The path to the file.
@@ -330,6 +377,8 @@ public class App
         System.out.println("  --search <search_text> [--file <filename>]     Search for pages containing the specified text");
         System.out.println("  --update <page_name> (--content <text> | --file <filename>) [--summary <text>]");
         System.out.println("                                                  Update a page with content from text or file");
+        System.out.println("  --upload <file_path> <target_filename> [--comment <text>]");
+        System.out.println("                                                  Upload a file to the wiki");
         System.out.println("  --help                                            Print this help message");
         System.out.println();
         System.out.println("Examples:");
@@ -341,6 +390,7 @@ public class App
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --search Linz --file search_results.txt");
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --update TestPage --content \"This is new content\"");
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --update TestPage --file content.txt --summary \"My summary\"");
+        System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --upload image.jpg MyImage.jpg --comment \"Uploading new image\"");
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --help");
     }
 }

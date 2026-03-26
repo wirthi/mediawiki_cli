@@ -5,6 +5,7 @@ A command-line tool for interacting with MediaWiki sites. This tool allows you t
 ## Features
 
 - Read page content from a MediaWiki site
+- Upload files (images, documents) to a MediaWiki site
 - Simple and intuitive command-line interface
 - Supports authentication for private wikis
 
@@ -121,6 +122,30 @@ java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --read-category
 java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --read-category Linz
 ```
 
+### Upload a File
+
+To upload a file to the MediaWiki site, use the `--upload` command with the local file path and target filename. You can optionally provide an upload comment with `--comment`:
+
+```bash
+java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --upload "local_file.jpg" "TargetFilename.jpg" [--comment "Upload description"]
+```
+
+**Important:** Upload operations require authentication. Ensure your `CREDENTIALS.txt` file contains valid `user` and `password` fields.
+
+**Note:** The wiki must have file uploads enabled and your account must have upload permissions.
+
+**Examples:**
+
+Upload an image:
+```bash
+java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --upload "image.jpg" "MyImage.jpg" --comment "Uploading new image"
+```
+
+Upload a document:
+```bash
+java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --upload "document.pdf" "MyDocument.pdf" --comment "Adding PDF document"
+```
+
 ### Update a Page
 
 To update the content of a page, use the `--update` command with either `--content` for direct text or `--file` to read from a file. You can optionally provide an edit summary with `--summary`:
@@ -181,6 +206,12 @@ java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --read Hauptsei
 
 ```bash
 java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --read-category Linz
+```
+
+### Upload a File
+
+```bash
+java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --upload "image.jpg" "MyImage.jpg" --comment "Uploading new image"
 ```
 
 ### Update a Page
@@ -267,6 +298,21 @@ To verify that UTF-8 characters are being handled correctly:
 | CJK characters | ✅ Yes | ❌ No | ⚠️ Depends on wiki config |
 
 ## Troubleshooting
+
+### Upload Issues
+
+If you encounter upload issues, ensure that:
+- File uploads are enabled on your MediaWiki site
+- Your account has upload permissions
+- The file extension matches the actual file content type
+- The target filename has a valid extension (e.g., .jpg, .png, .pdf)
+
+**Common Error:**
+```
+API Error: File extension ".jpg" does not match the detected MIME type of the file (text/plain).
+```
+
+**Solution:** Ensure your file is a valid image/document and the extension matches the content type.
 
 ### Login Issues
 

@@ -10,6 +10,8 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -458,6 +460,136 @@ public class MediaWikiClient {
             System.err.println("Error parsing search results from response: " + e.getMessage());
             System.err.println("Response: " + response);
             return null;
+        }
+    }
+    
+    /**
+     * Uploads a file to the MediaWiki site.
+     *
+     * @param filePath The path to the file to upload.
+     * @param targetFilename The target filename on the wiki (including file extension).
+     * @param comment The upload comment/summary (optional, can be null).
+     * @return true if the upload was successful, false otherwise.
+     * @throws IOException If an error occurs during the upload process.
+     * @throws InterruptedException If the upload process is interrupted.
+     */
+    public boolean uploadFile(String filePath, String targetFilename, String comment) throws IOException, InterruptedException {
+        // Step 1: Get an edit token (CSRF token) for the upload
+        Map<String, String> params = Map.of(
+            "action", "query",
+            "meta", "tokens",
+            "type", "csrf",
+            "format", "json"
+        );
+        String response = sendGetRequest(params);
+        
+        // Parse the token from the response
+        String csrfToken = extractToken(response, "csrftoken");
+        
+        if (csrfToken == null) {
+            System.err.println("Failed to retrieve CSRF token for upload.");
+            return false;
+        }
+        
+        // Step 2: Read the file content
+        Path path = Path.of(filePath);
+        byte[] fileContent = Files.readAllBytes(path);
+        String fileName = path.getFileName().toString();
+        
+        // Step 3: Build multipart form data for file upload
+        String boundary = "----WebKitFormBoundary" + System.currentTimeMillis();
+        
+        // Build the multipart request body
+        StringBuilder requestBody = new StringBuilder();
+        
+        // Add action parameter
+        requestBody.append("--").append(boundary).append("\r\n");
+        requestBody.append("Content-Disposition: form-data; name=\"action\"\r\n\r\n");
+        requestBody.append("upload\r\n");
+        
+        // Add format parameter
+        requestBody.append("--").append(boundary).append("\r\n");
+        requestBody.append("Content-Disposition: form-data; name=\"format\"\r\n\r\n");
+        requestBody.append("json\r\n");
+        
+        // Add token parameter
+        requestBody.append("--").append(boundary).append("\r\n");
+        requestBody.append("Content-Disposition: form-data; name=\"token\"\r\n\r\n");
+        requestBody.append(csrfToken).append("\r\n");
+        
+        // Add filename parameter
+        requestBody.append("--").append(boundary).append("\r\n");
+        requestBody.append("Content-Disposition: form-data; name=\"filename\"\r\n\r\n");
+        requestBody.append(targetFilename).append("\r\n");
+        
+        // Add comment parameter if provided
+        if (comment != null && !comment.isEmpty()) {
+            requestBody.append("--").append(boundary).append("\r\n");
+            requestBody.append("Content-Disposition: form-data; name=\"comment\"\r\n\r\n");
+            requestBody.append(comment).append("\r\n");
+        }
+        
+        // Add file content
+        requestBody.append("--").append(boundary).append("\r\n");
+        requestBody.append("Content-Disposition: form-data; name=\"file\"; filename=\"").append(targetFilename).append("\"\r\n");
+        requestBody.append("Content-Type: application/octet-stream\r\n\r\n");
+        
+        // Convert the string builder to byte array and append file content
+        byte[] headerBytes = requestBody.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] footerBytes = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        
+        // Combine all parts
+        byte[] combined = new byte[headerBytes.length + fileContent.length + footerBytes.length];
+        System.arraycopy(headerBytes, 0, combined, 0, headerBytes.length);
+        System.arraycopy(fileContent, 0, combined, headerBytes.length, fileContent.length);
+        System.arraycopy(footerBytes, 0, combined, headerBytes.length + fileContent.length, footerBytes.length);
+        
+        // Step 4: Send the multipart POST request
+        HttpRequest httpRequest = HttpRequest.newBuilder()
+                .uri(URI.create(apiUrl))
+                .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(BodyPublishers.ofByteArray(combined))
+                .build();
+        
+        HttpResponse<String> httpResponse = httpClient.send(httpRequest, BodyHandlers.ofString(StandardCharsets.UTF_8));
+        String uploadResponse = httpResponse.body();
+        
+        // Check if the upload was successful
+        return isUploadSuccess(uploadResponse);
+    }
+    
+    /**
+     * Checks if the upload API response indicates a successful operation.
+     *
+     * @param response The API response.
+     * @return true if the upload was successful, false otherwise.
+     */
+    private boolean isUploadSuccess(String response) {
+        try {
+            JsonNode root = objectMapper.readTree(response);
+            
+            // Check for upload success
+            JsonNode uploadResult = root.path("upload").path("result");
+            if (uploadResult.isTextual() && "Success".equals(uploadResult.asText())) {
+                return true;
+            }
+            
+            // Check for errors
+            if (root.has("error")) {
+                System.err.println("API Error: " + root.path("error").path("info").asText());
+                return false;
+            }
+            
+            // Check for upload-specific warnings
+            if (root.has("warnings")) {
+                System.err.println("Upload warnings: " + root.path("warnings").toString());
+            }
+            
+            return false;
+        } catch (Exception e) {
+            System.err.println("Error checking upload success status: " + e.getMessage());
+            System.err.println("Response: " + response);
+            return false;
         }
     }
     
