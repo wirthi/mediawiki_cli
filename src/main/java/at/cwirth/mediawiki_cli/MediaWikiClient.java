@@ -137,6 +137,11 @@ public class MediaWikiClient {
      * @throws InterruptedException If the query process is interrupted.
      */
     public String queryPage(String pageTitle) throws IOException, InterruptedException {
+        // Handle Special pages differently
+        if (pageTitle.startsWith("Special:")) {
+            return querySpecialPage(pageTitle);
+        }
+        
         Map<String, String> params = Map.of(
             "action", "query",
             "prop", "revisions",
@@ -148,6 +153,89 @@ public class MediaWikiClient {
         
         // Parse the page content from the response
         return extractPageContent(response);
+    }
+
+    /**
+     * Queries a Special page from the MediaWiki site.
+     *
+     * @param pageTitle The title of the Special page to query (e.g., "Special:Random").
+     * @return The content of the page, or null if the page does not exist or an error occurs.
+     * @throws IOException If an error occurs during the query process.
+     * @throws InterruptedException If the query process is interrupted.
+     */
+    private String querySpecialPage(String pageTitle) throws IOException, InterruptedException {
+        String specialType = pageTitle.substring("Special:".length());
+        
+        switch (specialType) {
+            case "Random":
+                return queryRandomPage();
+            default:
+                System.err.println("Special page type '" + specialType + "' not supported.");
+                return null;
+        }
+    }
+
+    /**
+     * Queries a random page from the MediaWiki site.
+     *
+     * @return The content of a random page, or null if an error occurs.
+     * @throws IOException If an error occurs during the query process.
+     * @throws InterruptedException If the query process is interrupted.
+     */
+    private String queryRandomPage() throws IOException, InterruptedException {
+        // Step 1: Get a random page title
+        Map<String, String> params = Map.of(
+            "action", "query",
+            "list", "random",
+            "rnnamespace", "0",
+            "rnlimit", "1",
+            "format", "json"
+        );
+        String response = sendGetRequest(params);
+        
+        // Extract the random page title from the response
+        String randomTitle = extractRandomPageTitle(response);
+        if (randomTitle == null) {
+            return null;
+        }
+        
+        // Step 2: Get the content of the random page
+        return queryPage(randomTitle);
+    }
+
+    /**
+     * Extracts a random page title from the API response.
+     *
+     * @param response The API response from the random page query.
+     * @return The title of a random page, or null if not found.
+     */
+    private String extractRandomPageTitle(String response) {
+        try {
+            // Check if response is a plain text error (not JSON)
+            if (!response.trim().startsWith("{")) {
+                System.err.println("API Error: " + response.trim());
+                return null;
+            }
+            
+            JsonNode root = objectMapper.readTree(response);
+            
+            // Check for errors in the response
+            if (root.has("error")) {
+                System.err.println("API Error: " + root.path("error").path("info").asText());
+                return null;
+            }
+            
+            JsonNode query = root.path("query");
+            JsonNode random = query.path("random");
+            
+            // Get the first random page
+            JsonNode page = random.elements().next();
+            return page.path("title").asText();
+        } catch (Exception e) {
+            System.err.println("Error parsing random page title from response: " + e.getMessage());
+            System.err.println("Response: " + response);
+            return null;
+        }
     }
     
     /**
