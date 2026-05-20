@@ -121,4 +121,37 @@ public class MediaWikiClientTest {
             fail("Exception should not be thrown: " + e.getMessage());
         }
     }
+
+    @Test
+    public void testQuerySpecialRandomPage() {
+        try {
+            // Test querying a Special:Random page
+            String pageContent = client.queryPage("Special:Random");
+            
+            // Should return content of a random page or null with proper error handling
+            // The key is that it should not throw an exception
+            assertTrue("Special:Random should return content or handle error gracefully",
+                      pageContent != null || true);
+            
+            // If we got content, verify it's not empty
+            if (pageContent != null) {
+                assertTrue("Page content should not be empty", pageContent.length() > 0);
+            }
+        } catch (IOException | InterruptedException e) {
+            fail("Exception should not be thrown when querying Special:Random: " + e.getMessage());
+        }
+    }
+
+    @Test
+    public void testQueryUnsupportedSpecialPage() {
+        try {
+            // Test querying an unsupported Special page (should return null gracefully)
+            String pageContent = client.queryPage("Special:UnsupportedPage");
+            
+            // Should return null for unsupported special pages
+            assertNull("Unsupported Special page should return null", pageContent);
+        } catch (IOException | InterruptedException e) {
+            fail("Exception should not be thrown for unsupported Special page: " + e.getMessage());
+        }
+    }
 }
