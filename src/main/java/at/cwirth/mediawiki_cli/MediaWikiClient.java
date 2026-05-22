@@ -199,6 +199,9 @@ public class MediaWikiClient {
             return null;
         }
         
+        // Print which random page was selected
+        System.out.println("Random page selected: " + randomTitle);
+        
         // Step 2: Get the content of the random page
         return queryPage(randomTitle);
     }
