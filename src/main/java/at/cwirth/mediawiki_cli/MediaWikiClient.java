@@ -23,6 +23,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 public class MediaWikiClient {
     
+    private static final int MAX_RETRIES = 3;
+    private static final long DEFAULT_RETRY_AFTER_SECONDS = 5;
+    
     private final String apiUrl;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -302,7 +305,7 @@ public class MediaWikiClient {
     }
     
     /**
-     * Sends a GET request to the MediaWiki API.
+     * Sends a GET request to the MediaWiki API with rate limit retry handling.
      *
      * @param params The parameters for the API request.
      * @return The response from the API.
@@ -310,6 +313,19 @@ public class MediaWikiClient {
      * @throws InterruptedException If the request is interrupted.
      */
     private String sendGetRequest(Map<String, String> params) throws IOException, InterruptedException {
+        return sendGetRequest(params, 0);
+    }
+
+    /**
+     * Sends a GET request to the MediaWiki API with retry logic for rate limits.
+     *
+     * @param params The parameters for the API request.
+     * @param retryCount The current retry attempt count.
+     * @return The response from the API.
+     * @throws IOException If an error occurs during the request.
+     * @throws InterruptedException If the request is interrupted.
+     */
+    private String sendGetRequest(Map<String, String> params, int retryCount) throws IOException, InterruptedException {
         String queryString = buildQueryString(params);
         String url = apiUrl + "?" + queryString;
         HttpRequest httpRequest = HttpRequest.newBuilder()
@@ -318,11 +334,35 @@ public class MediaWikiClient {
                 .build();
         
         HttpResponse<String> httpResponse = httpClient.send(httpRequest, BodyHandlers.ofString(StandardCharsets.UTF_8));
+        
+        // Handle rate limiting (HTTP 429 Too Many Requests)
+        if (httpResponse.statusCode() == 429) {
+            if (retryCount >= MAX_RETRIES) {
+                System.err.println("Rate limit exceeded after " + MAX_RETRIES + " retries. Please wait before trying again.");
+                return null;
+            }
+            
+            // Parse Retry-After header if present, default to 5 seconds
+            long retryAfter = DEFAULT_RETRY_AFTER_SECONDS;
+            String retryAfterHeader = httpResponse.headers().firstValue("Retry-After").orElse(null);
+            if (retryAfterHeader != null) {
+                try {
+                    retryAfter = Long.parseLong(retryAfterHeader);
+                } catch (NumberFormatException e) {
+                    // Keep default if parsing fails
+                }
+            }
+            
+            System.out.println("Rate limit hit (HTTP 429). Retrying after " + retryAfter + " seconds...");
+            Thread.sleep(retryAfter * 1000);
+            return sendGetRequest(params, retryCount + 1);
+        }
+        
         return httpResponse.body();
     }
     
     /**
-     * Sends a POST request to the MediaWiki API.
+     * Sends a POST request to the MediaWiki API with rate limit retry handling.
      *
      * @param params The parameters for the API request.
      * @return The response from the API.
@@ -330,6 +370,19 @@ public class MediaWikiClient {
      * @throws InterruptedException If the request is interrupted.
      */
     private String sendPostRequest(Map<String, String> params) throws IOException, InterruptedException {
+        return sendPostRequest(params, 0);
+    }
+
+    /**
+     * Sends a POST request to the MediaWiki API with retry logic for rate limits.
+     *
+     * @param params The parameters for the API request.
+     * @param retryCount The current retry attempt count.
+     * @return The response from the API.
+     * @throws IOException If an error occurs during the request.
+     * @throws InterruptedException If the request is interrupted.
+     */
+    private String sendPostRequest(Map<String, String> params, int retryCount) throws IOException, InterruptedException {
         String queryString = buildQueryString(params);
         HttpRequest httpRequest = HttpRequest.newBuilder()
                 .uri(URI.create(apiUrl))
@@ -338,6 +391,30 @@ public class MediaWikiClient {
                 .build();
         
         HttpResponse<String> httpResponse = httpClient.send(httpRequest, BodyHandlers.ofString(StandardCharsets.UTF_8));
+        
+        // Handle rate limiting (HTTP 429 Too Many Requests)
+        if (httpResponse.statusCode() == 429) {
+            if (retryCount >= MAX_RETRIES) {
+                System.err.println("Rate limit exceeded after " + MAX_RETRIES + " retries. Please wait before trying again.");
+                return null;
+            }
+            
+            // Parse Retry-After header if present, default to 5 seconds
+            long retryAfter = DEFAULT_RETRY_AFTER_SECONDS;
+            String retryAfterHeader = httpResponse.headers().firstValue("Retry-After").orElse(null);
+            if (retryAfterHeader != null) {
+                try {
+                    retryAfter = Long.parseLong(retryAfterHeader);
+                } catch (NumberFormatException e) {
+                    // Keep default if parsing fails
+                }
+            }
+            
+            System.out.println("Rate limit hit (HTTP 429). Retrying after " + retryAfter + " seconds...");
+            Thread.sleep(retryAfter * 1000);
+            return sendPostRequest(params, retryCount + 1);
+        }
+        
         return httpResponse.body();
     }
     
