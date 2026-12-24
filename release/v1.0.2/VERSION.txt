@@ -1,0 +1,11 @@
+MediaWiki CLI 1.0.2
+Released: Wed May 20 10:42:34 PM CEST 2026
+
+Features:
+- Read pages (--read)
+- Read categories (--read-category)
+- Update pages (--update)
+- Search pages (--search)
+- Upload files (--upload)
+- Special pages support (Special:Random)
+- Linux shell script (mwcli.sh)

@@ -1,6 +1,8 @@
 package at.cwirth.mediawiki_cli;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import at.cwirth.mediawiki_cli.util.CredentialsReader;
@@ -23,15 +25,29 @@ public class App
         // Set UTF-8 encoding for console output to handle special characters correctly
         System.setProperty("file.encoding", "UTF-8");
         
-        if (args.length == 0) {
+        // Extract --site argument if present
+        String siteName = null;
+        List<String> filteredArgsList = new ArrayList<>();
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].equals("--site") && i + 1 < args.length) {
+                siteName = args[i + 1];
+                i++; // Skip the site name value
+            } else {
+                filteredArgsList.add(args[i]);
+            }
+        }
+        String[] filteredArgs = filteredArgsList.toArray(new String[0]);
+        
+        if (filteredArgs.length == 0) {
             printUsage();
             return;
         }
         
-        String command = args[0];
+        String command = filteredArgs[0];
         
         try {
-            Map<String, String> credentials = CredentialsReader.readCredentials();
+            String credentialsFile = (siteName != null) ? "CREDENTIALS-" + siteName + ".txt" : "CREDENTIALS.txt";
+            Map<String, String> credentials = CredentialsReader.readCredentials(credentialsFile);
             MediaWikiClient client = new MediaWikiClient(credentials.get("site"));
             
             // Only login for commands that require authentication (update, upload)
@@ -46,19 +62,19 @@ public class App
             
             switch (command) {
                 case COMMAND_READ:
-                    handleReadCommand(args, client);
+                    handleReadCommand(filteredArgs, client);
                     break;
                 case COMMAND_READ_CATEGORY:
-                    handleReadCategoryCommand(args, client);
+                    handleReadCategoryCommand(filteredArgs, client);
                     break;
                 case COMMAND_SEARCH:
-                    handleSearchCommand(args, client);
+                    handleSearchCommand(filteredArgs, client);
                     break;
                 case COMMAND_UPDATE:
-                    handleUpdateCommand(args, client);
+                    handleUpdateCommand(filteredArgs, client);
                     break;
                 case COMMAND_UPLOAD:
-                    handleUploadCommand(args, client);
+                    handleUploadCommand(filteredArgs, client);
                     break;
                 case COMMAND_HELP:
                     printUsage();
@@ -369,7 +385,10 @@ public class App
     private static void printUsage() {
         System.out.println("MediaWiki CLI Tool");
         System.out.println("==================");
-        System.out.println("Usage: java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar <command> [arguments]");
+        System.out.println("Usage: java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar [--site <sitename>] <command> [arguments]");
+        System.out.println();
+        System.out.println("Global Options:");
+        System.out.println("  --site <sitename>    Use CREDENTIALS-<sitename>.txt instead of CREDENTIALS.txt");
         System.out.println();
         System.out.println("Commands:");
         System.out.println("  --read <page_name> [--file <filename>]          Read page content (optionally save to file)");
@@ -391,6 +410,7 @@ public class App
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --update TestPage --content \"This is new content\"");
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --update TestPage --file content.txt --summary \"My summary\"");
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --upload image.jpg MyImage.jpg --comment \"Uploading new image\"");
+        System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --site gameswiki --read MainPage");
         System.out.println("  java -jar mediawiki-cli-0.0.1-SNAPSHOT-jar-with-dependencies.jar --help");
     }
 }

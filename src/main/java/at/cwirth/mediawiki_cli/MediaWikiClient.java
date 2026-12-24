@@ -23,6 +23,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 public class MediaWikiClient {
     
+    private static final int MAX_RETRIES = 3;
+    private static final long DEFAULT_RETRY_AFTER_SECONDS = 5;
+    
     private final String apiUrl;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -137,6 +140,11 @@ public class MediaWikiClient {
      * @throws InterruptedException If the query process is interrupted.
      */
     public String queryPage(String pageTitle) throws IOException, InterruptedException {
+        // Handle Special pages differently
+        if (pageTitle.startsWith("Special:")) {
+            return querySpecialPage(pageTitle);
+        }
+        
         Map<String, String> params = Map.of(
             "action", "query",
             "prop", "revisions",
@@ -148,6 +156,92 @@ public class MediaWikiClient {
         
         // Parse the page content from the response
         return extractPageContent(response);
+    }
+
+    /**
+     * Queries a Special page from the MediaWiki site.
+     *
+     * @param pageTitle The title of the Special page to query (e.g., "Special:Random").
+     * @return The content of the page, or null if the page does not exist or an error occurs.
+     * @throws IOException If an error occurs during the query process.
+     * @throws InterruptedException If the query process is interrupted.
+     */
+    private String querySpecialPage(String pageTitle) throws IOException, InterruptedException {
+        String specialType = pageTitle.substring("Special:".length());
+        
+        switch (specialType) {
+            case "Random":
+                return queryRandomPage();
+            default:
+                System.err.println("Special page type '" + specialType + "' not supported.");
+                return null;
+        }
+    }
+
+    /**
+     * Queries a random page from the MediaWiki site.
+     *
+     * @return The content of a random page, or null if an error occurs.
+     * @throws IOException If an error occurs during the query process.
+     * @throws InterruptedException If the query process is interrupted.
+     */
+    private String queryRandomPage() throws IOException, InterruptedException {
+        // Step 1: Get a random page title
+        Map<String, String> params = Map.of(
+            "action", "query",
+            "list", "random",
+            "rnnamespace", "0",
+            "rnlimit", "1",
+            "format", "json"
+        );
+        String response = sendGetRequest(params);
+        
+        // Extract the random page title from the response
+        String randomTitle = extractRandomPageTitle(response);
+        if (randomTitle == null) {
+            return null;
+        }
+        
+        // Print which random page was selected
+        System.out.println("Random page selected: " + randomTitle);
+        
+        // Step 2: Get the content of the random page
+        return queryPage(randomTitle);
+    }
+
+    /**
+     * Extracts a random page title from the API response.
+     *
+     * @param response The API response from the random page query.
+     * @return The title of a random page, or null if not found.
+     */
+    private String extractRandomPageTitle(String response) {
+        try {
+            // Check if response is a plain text error (not JSON)
+            if (!response.trim().startsWith("{")) {
+                System.err.println("API Error: " + response.trim());
+                return null;
+            }
+            
+            JsonNode root = objectMapper.readTree(response);
+            
+            // Check for errors in the response
+            if (root.has("error")) {
+                System.err.println("API Error: " + root.path("error").path("info").asText());
+                return null;
+            }
+            
+            JsonNode query = root.path("query");
+            JsonNode random = query.path("random");
+            
+            // Get the first random page
+            JsonNode page = random.elements().next();
+            return page.path("title").asText();
+        } catch (Exception e) {
+            System.err.println("Error parsing random page title from response: " + e.getMessage());
+            System.err.println("Response: " + response);
+            return null;
+        }
     }
     
     /**
@@ -211,7 +305,7 @@ public class MediaWikiClient {
     }
     
     /**
-     * Sends a GET request to the MediaWiki API.
+     * Sends a GET request to the MediaWiki API with rate limit retry handling.
      *
      * @param params The parameters for the API request.
      * @return The response from the API.
@@ -219,6 +313,19 @@ public class MediaWikiClient {
      * @throws InterruptedException If the request is interrupted.
      */
     private String sendGetRequest(Map<String, String> params) throws IOException, InterruptedException {
+        return sendGetRequest(params, 0);
+    }
+
+    /**
+     * Sends a GET request to the MediaWiki API with retry logic for rate limits.
+     *
+     * @param params The parameters for the API request.
+     * @param retryCount The current retry attempt count.
+     * @return The response from the API.
+     * @throws IOException If an error occurs during the request.
+     * @throws InterruptedException If the request is interrupted.
+     */
+    private String sendGetRequest(Map<String, String> params, int retryCount) throws IOException, InterruptedException {
         String queryString = buildQueryString(params);
         String url = apiUrl + "?" + queryString;
         HttpRequest httpRequest = HttpRequest.newBuilder()
@@ -227,11 +334,35 @@ public class MediaWikiClient {
                 .build();
         
         HttpResponse<String> httpResponse = httpClient.send(httpRequest, BodyHandlers.ofString(StandardCharsets.UTF_8));
+        
+        // Handle rate limiting (HTTP 429 Too Many Requests)
+        if (httpResponse.statusCode() == 429) {
+            if (retryCount >= MAX_RETRIES) {
+                System.err.println("Rate limit exceeded after " + MAX_RETRIES + " retries. Please wait before trying again.");
+                return null;
+            }
+            
+            // Parse Retry-After header if present, default to 5 seconds
+            long retryAfter = DEFAULT_RETRY_AFTER_SECONDS;
+            String retryAfterHeader = httpResponse.headers().firstValue("Retry-After").orElse(null);
+            if (retryAfterHeader != null) {
+                try {
+                    retryAfter = Long.parseLong(retryAfterHeader);
+                } catch (NumberFormatException e) {
+                    // Keep default if parsing fails
+                }
+            }
+            
+            System.out.println("Rate limit hit (HTTP 429). Retrying after " + retryAfter + " seconds...");
+            Thread.sleep(retryAfter * 1000);
+            return sendGetRequest(params, retryCount + 1);
+        }
+        
         return httpResponse.body();
     }
     
     /**
-     * Sends a POST request to the MediaWiki API.
+     * Sends a POST request to the MediaWiki API with rate limit retry handling.
      *
      * @param params The parameters for the API request.
      * @return The response from the API.
@@ -239,6 +370,19 @@ public class MediaWikiClient {
      * @throws InterruptedException If the request is interrupted.
      */
     private String sendPostRequest(Map<String, String> params) throws IOException, InterruptedException {
+        return sendPostRequest(params, 0);
+    }
+
+    /**
+     * Sends a POST request to the MediaWiki API with retry logic for rate limits.
+     *
+     * @param params The parameters for the API request.
+     * @param retryCount The current retry attempt count.
+     * @return The response from the API.
+     * @throws IOException If an error occurs during the request.
+     * @throws InterruptedException If the request is interrupted.
+     */
+    private String sendPostRequest(Map<String, String> params, int retryCount) throws IOException, InterruptedException {
         String queryString = buildQueryString(params);
         HttpRequest httpRequest = HttpRequest.newBuilder()
                 .uri(URI.create(apiUrl))
@@ -247,6 +391,30 @@ public class MediaWikiClient {
                 .build();
         
         HttpResponse<String> httpResponse = httpClient.send(httpRequest, BodyHandlers.ofString(StandardCharsets.UTF_8));
+        
+        // Handle rate limiting (HTTP 429 Too Many Requests)
+        if (httpResponse.statusCode() == 429) {
+            if (retryCount >= MAX_RETRIES) {
+                System.err.println("Rate limit exceeded after " + MAX_RETRIES + " retries. Please wait before trying again.");
+                return null;
+            }
+            
+            // Parse Retry-After header if present, default to 5 seconds
+            long retryAfter = DEFAULT_RETRY_AFTER_SECONDS;
+            String retryAfterHeader = httpResponse.headers().firstValue("Retry-After").orElse(null);
+            if (retryAfterHeader != null) {
+                try {
+                    retryAfter = Long.parseLong(retryAfterHeader);
+                } catch (NumberFormatException e) {
+                    // Keep default if parsing fails
+                }
+            }
+            
+            System.out.println("Rate limit hit (HTTP 429). Retrying after " + retryAfter + " seconds...");
+            Thread.sleep(retryAfter * 1000);
+            return sendPostRequest(params, retryCount + 1);
+        }
+        
         return httpResponse.body();
     }
     
